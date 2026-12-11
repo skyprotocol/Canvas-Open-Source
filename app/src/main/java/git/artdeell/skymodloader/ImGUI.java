@@ -38,7 +38,9 @@ public class ImGUI implements SurfaceHolder.Callback{
         return data != null ? data.toString() : "";
     }
     public static void setClipboard(String data) {
-        clipboard.setPrimaryClip(ClipData.newPlainText("ImGui paste", data));
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("ImGui paste", data));
+        }
     }
     public static native void init(Surface surface, float fontSize, float scale, AssetManager smlAssets, boolean enableDroidSans);
     public static native void resurface(Surface surface);

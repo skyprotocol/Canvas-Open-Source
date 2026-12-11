@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <atomic>
 #include <cfloat>
+#include <condition_variable>
 #include <mutex>
 #include <vector>
 #include "Canvas/Canvas.h"
@@ -32,7 +33,11 @@ static EGLSurface           g_EglSurface = EGL_NO_SURFACE;
 static EGLContext           g_EglContext = EGL_NO_CONTEXT;
 static EGLConfig egl_config;
 static EGLint egl_format;
+static int g_GlEsVersion = 3;
 static std::atomic<bool> run{true};
+static std::mutex s_renderMutex;
+static std::condition_variable s_renderCv;
+static bool s_rendering = false;
 static ANativeWindow *androidWindow;
 static double g_time = 0;
 
@@ -151,30 +156,68 @@ PRIVATE_API static ImGuiKey ImGui_ImplAndroid_KeyCodeToImGuiKey(int32_t key_code
 
 
 
-PRIVATE_API void initContext() {
+PRIVATE_API bool initContext() {
+    if (g_EglDisplay != EGL_NO_DISPLAY && g_EglContext != EGL_NO_CONTEXT) {
+        return true;
+    }
+
     g_EglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (g_EglDisplay == EGL_NO_DISPLAY)
+    if (g_EglDisplay == EGL_NO_DISPLAY) {
         __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglGetDisplay(EGL_DEFAULT_DISPLAY) returned EGL_NO_DISPLAY");
-    if (eglInitialize(g_EglDisplay, nullptr, nullptr) != EGL_TRUE)
+        return false;
+    }
+    if (eglInitialize(g_EglDisplay, nullptr, nullptr) != EGL_TRUE) {
         __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglInitialize() returned with an error");
-    eglSwapInterval(g_EglDisplay, 1);
-    const EGLint egl_attributes[] = { EGL_BLUE_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_RED_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE };
-    EGLint num_configs = 0;
-    if (eglChooseConfig(g_EglDisplay, egl_attributes, nullptr, 0, &num_configs) != EGL_TRUE)
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglChooseConfig() returned with an error");
-    if (num_configs == 0)
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglChooseConfig() returned 0 matching config");
+        g_EglDisplay = EGL_NO_DISPLAY;
+        return false;
+    }
 
-    // Get the first matching config
-    eglChooseConfig(g_EglDisplay, egl_attributes, &egl_config, 1, &num_configs);
-    eglGetConfigAttrib(g_EglDisplay, egl_config, EGL_NATIVE_VISUAL_ID, &egl_format);
+    struct EglAttempt {
+        EGLint renderableType;
+        EGLint clientVersion;
+        EGLint depthSize;
+    };
+    const EglAttempt attempts[] = {
+        { EGL_OPENGL_ES3_BIT, 3, 24 },
+        { EGL_OPENGL_ES3_BIT, 3, 16 },
+        { EGL_OPENGL_ES3_BIT, 3,  0 },
+        { EGL_OPENGL_ES2_BIT, 2, 24 },
+        { EGL_OPENGL_ES2_BIT, 2, 16 },
+        { EGL_OPENGL_ES2_BIT, 2,  0 },
+    };
 
-    const EGLint egl_context_attributes[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
-    g_EglContext = eglCreateContext(g_EglDisplay, egl_config, EGL_NO_CONTEXT, egl_context_attributes);
+    for (const auto& attempt : attempts) {
+        const EGLint egl_attributes[] = {
+            EGL_RENDERABLE_TYPE, attempt.renderableType,
+            EGL_BLUE_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_RED_SIZE, 8,
+            EGL_ALPHA_SIZE, 8,
+            EGL_DEPTH_SIZE, attempt.depthSize,
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_NONE
+        };
+        EGLint num_configs = 0;
+        EGLConfig candidate_config = nullptr;
+        if (eglChooseConfig(g_EglDisplay, egl_attributes, &candidate_config, 1, &num_configs) != EGL_TRUE || num_configs <= 0) {
+            continue;
+        }
 
-    if (g_EglContext == EGL_NO_CONTEXT)
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglCreateContext() returned EGL_NO_CONTEXT");
+        const EGLint egl_context_attributes[] = { EGL_CONTEXT_CLIENT_VERSION, attempt.clientVersion, EGL_NONE };
+        EGLContext candidate_ctx = eglCreateContext(g_EglDisplay, candidate_config, EGL_NO_CONTEXT, egl_context_attributes);
+        if (candidate_ctx == EGL_NO_CONTEXT) {
+            continue;
+        }
 
+        egl_config = candidate_config;
+        eglGetConfigAttrib(g_EglDisplay, egl_config, EGL_NATIVE_VISUAL_ID, &egl_format);
+        g_EglContext = candidate_ctx;
+        g_GlEsVersion = attempt.clientVersion;
+        return true;
+    }
+
+    __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "Failed to find a compatible EGL config/context");
+    return false;
 }
 
 // --- thread-safe input bridge ----------------------------------------------
@@ -501,9 +544,18 @@ PRIVATE_API void newframe() {
 
 PRIVATE_API void renderloop()
 {
+    {
+        std::lock_guard<std::mutex> lk(s_renderMutex);
+        s_rendering = true;
+    }
     ImGuiIO &io = ImGui::GetIO();
     while (run) {
+        if (androidWindow == nullptr || g_EglSurface == EGL_NO_SURFACE) break;
         if(Canvas::frameRateLimited) usleep(41000);
+        if (ANativeWindow_getWidth(androidWindow) <= 0 || ANativeWindow_getHeight(androidWindow) <= 0) {
+            usleep(16000);
+            continue;
+        }
         ImGui_ImplOpenGL3_NewFrame();
         newframe();
         CanvasInput::Drain();          // replay UI-thread input into ImGui
@@ -519,21 +571,51 @@ PRIVATE_API void renderloop()
         eglSwapBuffers(g_EglDisplay, g_EglSurface);
     }
     CanvasInput::Reset();
-    eglMakeCurrent(g_EglDisplay, nullptr, nullptr, nullptr);
-    eglDestroySurface(g_EglDisplay, g_EglSurface);
-    g_EglSurface = nullptr;
+    if (g_EglDisplay != EGL_NO_DISPLAY) {
+        eglMakeCurrent(g_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        if (g_EglSurface != EGL_NO_SURFACE) {
+            eglDestroySurface(g_EglDisplay, g_EglSurface);
+            g_EglSurface = EGL_NO_SURFACE;
+        }
+    }
+    if (androidWindow != nullptr) {
+        ANativeWindow_release(androidWindow);
+        androidWindow = nullptr;
+    }
+    {
+        std::lock_guard<std::mutex> lk(s_renderMutex);
+        s_rendering = false;
+    }
+    s_renderCv.notify_all();
 }
 
 PRIVATE_API bool init_sfc(JNIEnv *env, jobject surface) {
-    if(androidWindow != nullptr) {
+    if (g_EglDisplay == EGL_NO_DISPLAY || g_EglContext == EGL_NO_CONTEXT || surface == nullptr) {
+        return false;
+    }
+    if (androidWindow != nullptr) {
         ANativeWindow_release(androidWindow);
+        androidWindow = nullptr;
     }
     androidWindow = ANativeWindow_fromSurface(env, surface);
     if (androidWindow == nullptr) return false;
-    ANativeWindow_acquire(androidWindow);
     ANativeWindow_setBuffersGeometry(androidWindow, 0, 0, egl_format);
     g_EglSurface = eglCreateWindowSurface(g_EglDisplay, egl_config, androidWindow, nullptr);
-    eglMakeCurrent(g_EglDisplay, g_EglSurface, g_EglSurface, g_EglContext);
+    if (g_EglSurface == EGL_NO_SURFACE) {
+        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglCreateWindowSurface() returned EGL_NO_SURFACE");
+        ANativeWindow_release(androidWindow);
+        androidWindow = nullptr;
+        return false;
+    }
+    if (eglMakeCurrent(g_EglDisplay, g_EglSurface, g_EglSurface, g_EglContext) != EGL_TRUE) {
+        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "%s", "eglMakeCurrent() failed");
+        eglDestroySurface(g_EglDisplay, g_EglSurface);
+        g_EglSurface = EGL_NO_SURFACE;
+        ANativeWindow_release(androidWindow);
+        androidWindow = nullptr;
+        return false;
+    }
+    eglSwapInterval(g_EglDisplay, 1);
     return true;
 }
 
@@ -576,6 +658,9 @@ PRIVATE_API static void loadFonts(ImGuiIO& io, jfloat fontsize, AAssetManager *m
     builderEuropean.BuildRanges(&rangesEuropean);
     io.Fonts->AddFontFromFileTTF("/system/fonts/Roboto-Regular.ttf", fontsize, nullptr,
                                  rangesEuropean.Data);
+    if (io.Fonts->Fonts.empty()) {
+        io.Fonts->AddFontDefault();
+    }
     /* END */
 
     /* GEORGIAN GLYPH MERGE — merged into the Roboto atlas above.
@@ -639,8 +724,10 @@ PRIVATE_API void register_do_scroll(ImGuiContext *ctx);
 extern "C"
 JNIEXPORT void JNICALL
 Java_git_artdeell_skymodloader_ImGUI_init(JNIEnv *env, jclass clazz, jobject surface, jfloat fontsize, jfloat scale, jobject assetManager, jboolean enable_droid_sans) {
-    initContext();
-    init_sfc(env, surface);
+    run = true;
+    if (!initContext() || !init_sfc(env, surface)) {
+        return;
+    }
     env->GetJavaVM(&jvm);
     class_ImGUI = (jclass)env->NewGlobalRef(clazz);
     method_setClipboard = env->GetStaticMethodID(clazz, "setClipboard", "(Ljava/lang/String;)V");
@@ -663,7 +750,7 @@ Java_git_artdeell_skymodloader_ImGUI_init(JNIEnv *env, jclass clazz, jobject sur
 
     g_time = 0;
     ImGui::StyleColorsDark();
-    ImGui_ImplOpenGL3_Init("#version 300 es");
+    ImGui_ImplOpenGL3_Init(g_GlEsVersion == 3 ? "#version 300 es" : "#version 100");
     ImGui::GetStyle().ScaleAllSizes(scale);
     canvasBaseStyle = ImGui::GetStyle();
     renderloop();
@@ -674,6 +761,8 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_git_artdeell_skymodloader_ImGUI_shutdown(JNIEnv *env, jclass clazz) {
     run = false;
+    std::unique_lock<std::mutex> lk(s_renderMutex);
+    s_renderCv.wait(lk, [] { return !s_rendering; });
 }
 extern "C"
 JNIEXPORT void JNICALL
@@ -732,7 +821,6 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_git_artdeell_skymodloader_ImGUI_resurface(JNIEnv *env, jclass clazz, jobject surface) {
     run = true;
-    if (!init_sfc(env, surface)) return;
-    eglMakeCurrent(g_EglDisplay, g_EglSurface, g_EglSurface, g_EglContext);
+    if (!initContext() || !init_sfc(env, surface)) return;
     renderloop();
 }

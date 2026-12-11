@@ -21,16 +21,9 @@ public class InstanceManager {
     private static final String KEY_INSTANCES_JSON = "instances_json";
     private static final String INSTANCES_DIR = "Instances";
 
-    private static final String[] INSTANCE_FILES = {
-        "AccountAuthInfo.bin",
-        "device_private.key",
-        "device_public.key"
-    };
-
-    private static final String[] INSTANCE_DIRS = {
-        "OfficialAccount",
-        "PrivateAccounts"
-    };
+    private static boolean isSharedEntry(String name) {
+        return "mods".equals(name) || INSTANCES_DIR.equals(name) || "extracted_libs".equals(name);
+    }
 
     public static class InstanceInfo {
         public String id;
@@ -317,51 +310,58 @@ public class InstanceManager {
     }
 
     private static void saveActiveToInstance(File filesDir, File targetDir) {
-        if (filesDir == null || targetDir == null) return;
+        if (filesDir == null || targetDir == null || !filesDir.exists()) return;
         if (!targetDir.exists()) targetDir.mkdirs();
 
-        for (String fileName : INSTANCE_FILES) {
-            File src = new File(filesDir, fileName);
-            if (src.exists() && src.isFile()) {
-                copyFile(src, new File(targetDir, fileName));
+        File[] activeEntries = filesDir.listFiles();
+        if (activeEntries != null) {
+            for (File src : activeEntries) {
+                if (isSharedEntry(src.getName())) continue;
+                File dest = new File(targetDir, src.getName());
+                if (src.isDirectory()) {
+                    copyDirectory(src, dest);
+                } else if (src.isFile()) {
+                    copyFile(src, dest);
+                }
             }
         }
-        for (String dirName : INSTANCE_DIRS) {
-            File srcDir = new File(filesDir, dirName);
-            if (srcDir.exists() && srcDir.isDirectory()) {
-                copyDirectory(srcDir, new File(targetDir, dirName));
+
+        // Remove stale entries in targetDir that were deleted from active filesDir
+        File[] targetEntries = targetDir.listFiles();
+        if (targetEntries != null) {
+            for (File dest : targetEntries) {
+                if (isSharedEntry(dest.getName())) continue;
+                if (!new File(filesDir, dest.getName()).exists()) {
+                    deleteRecursive(dest);
+                }
             }
         }
     }
 
     private static void restoreInstanceToActive(File sourceDir, File filesDir) {
         if (sourceDir == null || filesDir == null || !sourceDir.exists()) return;
+        if (!filesDir.exists()) filesDir.mkdirs();
 
-        for (String fileName : INSTANCE_FILES) {
-            File src = new File(sourceDir, fileName);
-            if (src.exists() && src.isFile()) {
-                copyFile(src, new File(filesDir, fileName));
-            }
-        }
-        for (String dirName : INSTANCE_DIRS) {
-            File srcDir = new File(sourceDir, dirName);
-            if (srcDir.exists() && srcDir.isDirectory()) {
-                copyDirectory(srcDir, new File(filesDir, dirName));
+        File[] sourceEntries = sourceDir.listFiles();
+        if (sourceEntries == null) return;
+        for (File src : sourceEntries) {
+            if (isSharedEntry(src.getName())) continue;
+            File dest = new File(filesDir, src.getName());
+            if (src.isDirectory()) {
+                copyDirectory(src, dest);
+            } else if (src.isFile()) {
+                copyFile(src, dest);
             }
         }
     }
 
     private static void clearActiveData(File filesDir) {
         if (filesDir == null || !filesDir.exists()) return;
-        for (String fileName : INSTANCE_FILES) {
-            File f = new File(filesDir, fileName);
-            if (f.exists()) f.delete();
-        }
-        for (String dirName : INSTANCE_DIRS) {
-            File d = new File(filesDir, dirName);
-            if (d.exists() && d.isDirectory()) {
-                deleteRecursive(d);
-            }
+        File[] entries = filesDir.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            if (isSharedEntry(entry.getName())) continue;
+            deleteRecursive(entry);
         }
     }
 
@@ -388,6 +388,14 @@ public class InstanceManager {
                 copyDirectory(f, destChild);
             } else {
                 copyFile(f, destChild);
+            }
+        }
+        File[] destFiles = destination.listFiles();
+        if (destFiles != null) {
+            for (File destChild : destFiles) {
+                if (!new File(source, destChild.getName()).exists()) {
+                    deleteRecursive(destChild);
+                }
             }
         }
     }

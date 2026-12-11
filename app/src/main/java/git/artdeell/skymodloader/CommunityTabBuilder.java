@@ -30,8 +30,7 @@ public class CommunityTabBuilder {
     private static final String TAG = "CommunityTab";
 
     private static final Object[][] SERVERS = {
-        {"ekpUFWcCFN", "https://discord.gg/ekpUFWcCFN", R.string.community_android},
-        {"mpytQTuuWR",  "https://discord.gg/mpytQTuuWR", R.string.community_pc}
+        {"pzTWuF53pW", "https://discord.gg/pzTWuF53pW", R.string.community_android}
     };
 
     private static boolean built = false;

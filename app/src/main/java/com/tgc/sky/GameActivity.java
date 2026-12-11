@@ -1219,8 +1219,10 @@ public class GameActivity extends TGCNativeActivity implements View.OnCapturedPo
     public float getDisplaySizeInInches() {
         DisplayMetrics dm = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        float h = ((float) dm.heightPixels) / dm.ydpi;
-        float w = ((float) dm.widthPixels) / dm.xdpi;
+        float ydpi = dm.ydpi > 0.0f ? dm.ydpi : 160.0f;
+        float xdpi = dm.xdpi > 0.0f ? dm.xdpi : 160.0f;
+        float h = ((float) dm.heightPixels) / ydpi;
+        float w = ((float) dm.widthPixels) / xdpi;
         return (float) Math.sqrt((double) (w * w + h * h));
     }
 
@@ -1303,6 +1305,7 @@ public class GameActivity extends TGCNativeActivity implements View.OnCapturedPo
     public byte[] getDeviceUuid() {
         @SuppressLint("HardwareIds")
         String s = Settings.Secure.getString(getContentResolver(), "android_id");
+        if (s == null) s = "0000000000000000";
         if (s.length() < 16) s = new String(new char[16 - s.length()]).replace('\0', '0') + s;
         byte[] bArr = new byte[s.length() / 2];
         for (int i = 0; i < s.length(); i += 2)

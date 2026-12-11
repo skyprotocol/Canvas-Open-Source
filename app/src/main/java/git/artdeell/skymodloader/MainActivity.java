@@ -258,6 +258,7 @@ public class MainActivity extends Activity {
             ceserverEnabled,
             hideCanvasMenu
         );
+        InstanceManager.init(this);
         AccountStorage.sync(this);
 
         new ElfRefcountLoader(elfLibPath, modsDir).load();
