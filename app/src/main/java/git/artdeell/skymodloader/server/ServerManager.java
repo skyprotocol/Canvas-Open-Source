@@ -6,7 +6,6 @@ import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
-import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -68,8 +67,10 @@ public class ServerManager {
         }
     }
 
-    private static final String REMOTE_CATALOG_API =
-        "https://api.github.com/repos/MisterGatto/useful_zip/releases/latest";
+    private static final String REMOTE_CATALOG_COMMITS_API =
+        "https://api.github.com/repos/MisterGatto/useful_zip/commits?path=local_server.zip&per_page=1";
+    private static final String REMOTE_CATALOG_RAW_URL =
+        "https://raw.githubusercontent.com/MisterGatto/useful_zip/main/local_server.zip";
     private static final String KEY_REMOTE_CATALOG_TAG = "local_server_remote_catalog_tag";
     private static final int MAX_CATALOG_ZIP_BYTES = 20 * 1024 * 1024;
     private static final AtomicBoolean catalogSyncRunning = new AtomicBoolean(false);
@@ -114,28 +115,23 @@ public class ServerManager {
         final SharedPreferences prefs = getPrefs(appContext);
         Thread t = new Thread(() -> {
             try {
-                String json = httpGetString(REMOTE_CATALOG_API);
-                JSONObject release = new JSONObject(json);
-                String remoteTag = release.optString("tag_name", "").trim();
-                if (remoteTag.isEmpty()) return;
+                String json = httpGetString(REMOTE_CATALOG_COMMITS_API);
+                JSONArray commits = new JSONArray(json);
+                if (commits.length() == 0) return;
+                String remoteSha = commits.getJSONObject(0).optString("sha", "").trim();
+                if (remoteSha.isEmpty()) return;
 
-                String savedTag = prefs.getString(KEY_REMOTE_CATALOG_TAG, "");
+                String savedSha = prefs.getString(KEY_REMOTE_CATALOG_TAG, "");
                 File overridesDir = new File(baseDir, "overrides");
                 File[] existing = overridesDir.listFiles();
                 boolean hasLocalFiles = existing != null && existing.length > 0;
-                if (remoteTag.equals(savedTag) && hasLocalFiles) {
+                if (remoteSha.equals(savedSha) && hasLocalFiles) {
                     return;
                 }
 
-                String downloadUrl = findCatalogAssetUrl(release.optJSONArray("assets"));
-                if (downloadUrl == null || downloadUrl.isEmpty()) {
-                    Log.w(TAG, "Remote catalog release " + remoteTag + " has no zip asset");
-                    return;
-                }
-
-                if (downloadAndUnpackCatalog(downloadUrl, baseDir)) {
-                    prefs.edit().putString(KEY_REMOTE_CATALOG_TAG, remoteTag).apply();
-                    Log.i(TAG, "Updated local server catalog to release " + remoteTag);
+                if (downloadAndUnpackCatalog(REMOTE_CATALOG_RAW_URL, baseDir)) {
+                    prefs.edit().putString(KEY_REMOTE_CATALOG_TAG, remoteSha).apply();
+                    Log.i(TAG, "Updated local server catalog to commit " + remoteSha);
                 }
             } catch (IOException | JSONException e) {
                 Log.w(TAG, "Remote catalog sync skipped: " + e.getMessage());
@@ -145,23 +141,6 @@ public class ServerManager {
         }, "CanvasCatalogSync");
         t.setDaemon(true);
         t.start();
-    }
-
-    private static String findCatalogAssetUrl(JSONArray assets) {
-        if (assets == null) return null;
-        String fallbackZip = null;
-        for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.optJSONObject(i);
-            if (asset == null) continue;
-            String name = asset.optString("name", "");
-            String url = asset.optString("browser_download_url", "");
-            if (url.isEmpty()) continue;
-            if ("local_server.zip".equalsIgnoreCase(name)) return url;
-            if (fallbackZip == null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
-                fallbackZip = url;
-            }
-        }
-        return fallbackZip;
     }
 
     private static String httpGetString(String urlString) throws IOException {
