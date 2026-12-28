@@ -419,8 +419,57 @@ Java_git_artdeell_skymodloader_MainActivity_lateInitUserLibs(JNIEnv *env, jclass
 extern "C"
 JNIEXPORT void JNICALL
 Java_git_artdeell_skymodloader_MainActivity_customServer(JNIEnv *env, jclass clazz, jstring url) {
-    uintptr_t ssl = CipherUtils::CipherScan("\\x00\\x00\\x00\\x52\\xE2\\x03\\x1F\\xAA\\x00\\x00\\x00\\x94\\x00\\x00\\x00\\xF9\\x00\\x00\\x00\\x52", "???xxxxx???x???x???x");
-    LOGD("scanner %p", reinterpret_cast<void*>(ssl));
+    (void)clazz;
+    std::string host;
+    if (url) {
+        const char* chars = env->GetStringUTFChars(url, nullptr);
+        if (chars) {
+            host = chars;
+            env->ReleaseStringUTFChars(url, chars);
+        }
+    }
+    uintptr_t ssl = CipherUtils::CipherScan(
+        "\x00\x00\x00\x52\xE2\x03\x1F\xAA\x00\x00\x00\x94\x00\x00\x00\xF9\x00\x00\x00\x52",
+        "???xxxxx???x???x???x",
+        Flags::ReadAndExecute
+    );
+    __android_log_print(ANDROID_LOG_INFO, "CanvasTLS",
+                        "customServer(%s): scan=%p base=%p",
+                        host.c_str(), reinterpret_cast<void*>(ssl),
+                        reinterpret_cast<void*>(CipherUtils::get_libBase()));
+    if (!ssl) {
+        __android_log_print(ANDROID_LOG_WARN, "CanvasTLS",
+                            "TLS verify site not found, leaving verification unchanged");
+        return;
+    }
+
+    constexpr uint32_t kMovW1_1 = 0x52800021u;   // MOV W1, #1 (SSL_VERIFY_PEER)
+    constexpr uint32_t kMovW1_0 = 0x52800001u;   // MOV W1, #0 (SSL_VERIFY_NONE)
+    constexpr uint32_t kMovW1_Wzr = 0x2A1F03E1u; // MOV W1, WZR
+    uint32_t instr = 0;
+    std::memcpy(&instr, reinterpret_cast<const void*>(ssl), sizeof(instr));
+    if (instr == kMovW1_0 || instr == kMovW1_Wzr) {
+        __android_log_print(ANDROID_LOG_INFO, "CanvasTLS",
+                            "TLS verify already disabled at %p (instr=%08x)",
+                            reinterpret_cast<void*>(ssl), instr);
+        return;
+    }
+    if (instr != kMovW1_1) {
+        __android_log_print(ANDROID_LOG_WARN, "CanvasTLS",
+                            "%p holds %08x (expected MOV W1, #1 = %08x), not patching",
+                            reinterpret_cast<void*>(ssl), instr, kMovW1_1);
+        return;
+    }
+
+    auto* patch = new CipherPatch();
+    patch->set_Address(ssl, false);
+    patch->set_Opcode("01008052");
+    patch->Fire();
+    __builtin___clear_cache(reinterpret_cast<char*>(ssl), reinterpret_cast<char*>(ssl + 4));
+    __android_log_print(ANDROID_LOG_INFO, "CanvasTLS",
+                        "Patched %p (RVA=0x%lx) to SSL_VERIFY_NONE",
+                        reinterpret_cast<void*>(ssl),
+                        static_cast<unsigned long>(ssl - CipherUtils::get_libBase()));
 }
 
 extern "C"

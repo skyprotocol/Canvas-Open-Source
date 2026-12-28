@@ -36,6 +36,9 @@ public class SettingsActivity extends AppCompatActivity {
     private Switch otherAudioHeadphonesSwitch;
     private Switch ceserverSwitch;
     private Switch customServerSwitch;
+    private Switch localServerSwitch;
+    private TextView localServerStatusText;
+    private View resetLocalServerButton;
     private Switch daybreakerSwitch;
     private Switch logcatSwitch;
     private EditText serverUrlInput;
@@ -44,12 +47,27 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.setting_layout);
+        View settingsRoot = findViewById(R.id.setting_constraintlayout);
+        if (settingsRoot != null) {
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(settingsRoot, (v, insets) -> {
+                androidx.core.graphics.Insets bars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                        | androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                );
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+            androidx.core.view.ViewCompat.requestApplyInsets(settingsRoot);
+        }
 
         ImageView backButton = findViewById(R.id.back_button);
         hideCanvasMenuSwitch = findViewById(R.id.mm_hideCanvasMenu);
         otherAudioHeadphonesSwitch = findViewById(R.id.mm_otherAudioHeadphones);
         ceserverSwitch = findViewById(R.id.mm_enableCeserver);
         customServerSwitch = findViewById(R.id.mm_enableCustomServer);
+        localServerSwitch = findViewById(R.id.mm_enableLocalServer);
+        localServerStatusText = findViewById(R.id.mm_localServerStatus);
+        resetLocalServerButton = findViewById(R.id.btn_resetLocalServerData);
         daybreakerSwitch = findViewById(R.id.mm_enableDaybreaker);
         logcatSwitch = findViewById(R.id.mm_enableLogcat);
         serverUrlInput = findViewById(R.id.server_url_input);
@@ -96,6 +114,23 @@ public class SettingsActivity extends AppCompatActivity {
                 }
             }
             AccountStorage.sync(this);
+        });
+
+        localServerSwitch.setChecked(ServerManager.isLocalServerEnabled(this));
+        updateLocalServerStatus();
+        localServerSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            ServerManager.setLocalServerEnabled(this, isChecked);
+            updateLocalServerStatus();
+            AccountStorage.sync(this);
+            Toast.makeText(
+                this,
+                isChecked ? R.string.toast_local_server_enabled : R.string.toast_local_server_disabled,
+                Toast.LENGTH_SHORT
+            ).show();
+        });
+        resetLocalServerButton.setOnClickListener(v -> {
+            ServerManager.resetLocalServerData(this);
+            Toast.makeText(this, R.string.toast_local_server_reset, Toast.LENGTH_SHORT).show();
         });
 
         daybreakerSwitch.setChecked(getSharedPreferences("daybreaker_configs", MODE_PRIVATE)
@@ -532,6 +567,17 @@ public class SettingsActivity extends AppCompatActivity {
             if (fileOrDirectory.delete()) fileCount++;
         }
         return new int[]{fileCount, dirCount};
+    }
+
+    private void updateLocalServerStatus() {
+        if (localServerStatusText == null) return;
+        if (ServerManager.isLocalServerEnabled(this) && ServerManager.isLocalServerRunning()) {
+            localServerStatusText.setText(
+                getString(R.string.local_test_server_running, ServerManager.getLocalServerAddress())
+            );
+        } else {
+            localServerStatusText.setText(R.string.local_test_server_stopped);
+        }
     }
 
     @Override

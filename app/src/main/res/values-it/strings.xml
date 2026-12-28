@@ -56,6 +56,13 @@
     <string name="switch_skip_updates">Bypassa gli aggiornamenti del gioco</string>
     <string name="enable_cheat_engine_server">Abilita il server per Cheat Engine</string>
     <string name="switch_custom_server">Abilita server privato</string>
+    <string name="local_test_server">Server locale di test</string>
+    <string name="local_test_server_stopped">Fermo (sandbox locale singolo utente)</string>
+    <string name="local_test_server_running">Attivo su https://%1$s</string>
+    <string name="local_test_server_reset">Azzera dati server locale</string>
+    <string name="toast_local_server_enabled">Server locale di test avviato</string>
+    <string name="toast_local_server_disabled">Server locale di test fermato</string>
+    <string name="toast_local_server_reset">Dati del server locale azzerati</string>
 
     <string name="close">Chiudi</string>
     <string name="mod_icon">icona della mod</string>

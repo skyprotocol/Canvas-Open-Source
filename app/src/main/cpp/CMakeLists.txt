@@ -21,10 +21,20 @@ file(GLOB CPP_FILES CONFIGURE_DEPENDS
 )
 
 add_library(
+        local_enet
+        STATIC
+        ThirdParty/enet.c
+)
+target_include_directories(local_enet PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty)
+target_compile_definitions(local_enet PUBLIC HAS_FCNTL=1 HAS_POLL=1 HAS_GETADDRINFO=1 HAS_GETNAMEINFO=1 HAS_GETHOSTBYNAME_R=1 HAS_GETHOSTBYADDR_R=1 HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
+target_compile_options(local_enet PRIVATE -w)
+
+add_library(
         ciphered
         SHARED
         main.cpp
         ${CPP_FILES}
+        LocalEnetServer.cpp
         scroll.cpp
         Core/imgui/backends/imgui_impl_opengl3.cpp
         Utils/imgui_androidbk/androidbk.cpp
@@ -50,6 +60,7 @@ find_package(shadowhook REQUIRED CONFIG)
 
 target_link_libraries(
         ciphered
+        local_enet
         ktx_read
         log
         GLESv3

@@ -56,6 +56,13 @@
     <string name="switch_skip_updates">Bypass Game Updates</string>
     <string name="enable_cheat_engine_server">Enable Cheat Engine Server</string>
     <string name="switch_custom_server">Enable Custom Server</string>
+    <string name="local_test_server">Local test server</string>
+    <string name="local_test_server_stopped">Stopped (single-user sandbox)</string>
+    <string name="local_test_server_running">Running at https://%1$s</string>
+    <string name="local_test_server_reset">Reset local server data</string>
+    <string name="toast_local_server_enabled">Local test server started</string>
+    <string name="toast_local_server_disabled">Local test server stopped</string>
+    <string name="toast_local_server_reset">Local server data reset</string>
 
     <string name="close">Close</string>
     <string name="mod_icon">mod icon</string>

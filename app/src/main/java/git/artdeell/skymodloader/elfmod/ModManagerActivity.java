@@ -86,6 +86,7 @@ public class ModManagerActivity extends Activity implements LoadingListener, Mod
         super.onCreate(savedInstanceState);
         runUpdater();
         setContentView(R.layout.mod_manager);
+        applySystemBarInsets(findViewById(R.id.mm_root));
         modListView = findViewById(R.id.mm_modList);
         addModButton = findViewById(R.id.mm_addMod);
         loadingBar = findViewById(R.id.mm_loadBar);
@@ -109,6 +110,19 @@ public class ModManagerActivity extends Activity implements LoadingListener, Mod
     private TextView tvActiveInstanceName;
     private TextView tvActiveInstanceKey;
 
+
+    private void applySystemBarInsets(View root) {
+        if (root == null) return;
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            );
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        androidx.core.view.ViewCompat.requestApplyInsets(root);
+    }
 
     private void initializeInstanceManager() {
         InstanceManager.init(this);

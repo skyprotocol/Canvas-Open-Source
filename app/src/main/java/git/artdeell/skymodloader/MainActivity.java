@@ -236,7 +236,13 @@ public class MainActivity extends Activity {
         IconLoader.findIcons();
         BuildConfig.VERSION_CODE = sharedPreferences.getBoolean("skip_updates", false) ? 0x99999 : info.versionCode;
         Integer gameType = skyPackages.getOrDefault(SKY_PACKAGE_NAME, 0);
-        if (sharedPreferences.getBoolean("custom_server", false)) {
+        boolean useCustomServer = false;
+        if (ServerManager.isLocalServerEnabled(this)) {
+            ServerManager.ensureLocalServerStarted(this);
+            BuildConfig.SKY_SERVER_HOSTNAME = ServerManager.getLocalServerAddress();
+            Log.i("MainActivity", "Local test server enabled: " + BuildConfig.SKY_SERVER_HOSTNAME);
+            useCustomServer = true;
+        } else if (sharedPreferences.getBoolean("custom_server", false)) {
             String customHost = sharedPreferences.getString("server_host", ServerManager.getDefaultHost());
             if (customHost != null) {
                 customHost = ServerManager.sanitizeHost(customHost);
@@ -247,7 +253,7 @@ public class MainActivity extends Activity {
                     Log.w("MainActivity", "Custom server is enabled but server_host is empty");
                 }
             }
-            MainActivity.customServer(BuildConfig.SKY_SERVER_HOSTNAME);
+            useCustomServer = true;
         }
         MainActivity.settle(
             info.versionCode,
@@ -258,6 +264,10 @@ public class MainActivity extends Activity {
             ceserverEnabled,
             hideCanvasMenu
         );
+        if (useCustomServer) {
+            // Must run after settle() so Cipher has initialized libBootloader's base address.
+            MainActivity.customServer(BuildConfig.SKY_SERVER_HOSTNAME);
+        }
         InstanceManager.init(this);
         AccountStorage.sync(this);
 
