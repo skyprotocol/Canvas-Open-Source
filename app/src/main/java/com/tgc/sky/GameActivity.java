@@ -1185,7 +1185,18 @@ public class GameActivity extends TGCNativeActivity implements View.OnCapturedPo
     public static void showNavigationFullScreen(View view) { view.setSystemUiVisibility(1792); }
     public void onAudioDeviceTypeChanged(AudioDeviceType audioDeviceType) { onAudioDeviceTypeChangedNative(audioDeviceType.ordinal()); }
     public void onCommerceUpdate(boolean z, boolean z2, boolean z3) { onCommerceUpdateNative(z, z2, z3); }
-    public String ResolveTemplateArgs(String str) { return ResolveTemplateArgsNative(str); }
+    private boolean templateResolverUnavailable;
+
+    public String ResolveTemplateArgs(String str) {
+        if (templateResolverUnavailable) return "";
+        try {
+            return ResolveTemplateArgsNative(str);
+        } catch (UnsatisfiedLinkError missingResolver) {
+            templateResolverUnavailable = true;
+            Log.w(TAG, "Native template resolver unavailable, using default icons", missingResolver);
+            return "";
+        }
+    }
 
     public void transformPointToSystem(float f, float f2, RectF rectF) {
         rectF.left += f; rectF.right += f;

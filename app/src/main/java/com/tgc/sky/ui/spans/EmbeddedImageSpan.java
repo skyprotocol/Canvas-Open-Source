@@ -1,6 +1,8 @@
 package com.tgc.sky.ui.spans;
 
+import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.text.SpannableString;
@@ -13,7 +15,7 @@ public class EmbeddedImageSpan extends ImageSpan {
     private boolean overrideColors;
 
     public EmbeddedImageSpan(Drawable drawable, boolean z, boolean z2) {
-        super(drawable);
+        super(drawable != null ? drawable : new ColorDrawable(Color.TRANSPARENT));
         this.overrideColors = true;
         this.largeImage = z2;
     }

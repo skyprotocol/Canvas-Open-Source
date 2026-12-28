@@ -1,6 +1,7 @@
 package com.tgc.sky.ui.text;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.PointF;
 import android.graphics.Typeface;
@@ -64,7 +65,7 @@ public class Markup {
     private final int menuWhite = GetColor(1.0f, 1.0f, 1.0f, 1.0f);
     private final int adventurePassColor = Color.argb(255, 255, 170, 51);
     private final int shadowColor = GetColor(0.0f, 0.0f, 0.0f, 0.5f);
-    private Map<String, String> m_buttonMap;
+    private volatile Map<String, String> m_buttonMap;
     private Drawable attachmentBeacon;
     private Drawable attachmentCamera;
     private Drawable attachmentCandle;
@@ -1085,56 +1086,55 @@ public class Markup {
         return Color.argb((int) (f4 * 255.0f), (int) (f * 255.0f), (int) (f2 * 255.0f), (int) (f3 * 255.0f));
     }
 
-    private Drawable CreateAttachment(String resName) {
-        Drawable drawable;
+    private Drawable loadDrawable(String name) {
+        Resources resources = SMLApplication.skyRes;
+        if (resources == null) return null;
+        int id = resources.getIdentifier(name, "drawable", SMLApplication.skyPName);
+        if (id == 0) return null;
         try {
-            drawable = SMLApplication.skyRes.getDrawable(SMLApplication.skyRes.getIdentifier(resName, "drawable", SMLApplication.skyPName), null);
-        }catch (Exception e) {
-            drawable = new ColorDrawable(Color.WHITE);
+            return resources.getDrawable(id, null);
+        } catch (Resources.NotFoundException e) {
+            Log.w("SystemUI", "Unavailable drawable " + name, e);
+            return null;
         }
+    }
+
+    private Drawable CreateAttachment(String resName) {
+        Drawable drawable = loadDrawable(resName);
+        if (drawable == null) return new ColorDrawable(Color.TRANSPARENT);
         drawable.setBounds(0, 0, drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
         return drawable;
     }
 
-    private Map<String, Drawable> CreateSeasonAttachments(String str, int[][] iArr) {
-        int i;
-        HashMap hashMap = new HashMap();
-        Drawable drawable = null;
-        int i2 = 1;
-        while (true) {
-            int length = iArr.length;
-            int i3 = 0;
-            while (true) {
-                if (i3 >= length) {
-                    i = i2;
+    private Map<String, Drawable> CreateSeasonAttachments(String prefix, int[][] aliases) {
+        Map<String, Drawable> attachments = new HashMap<>();
+        for (int season = 1; ; season++) {
+            int number = season;
+            for (int[] alias : aliases) {
+                if (alias[0] == season) {
+                    number = alias[1];
                     break;
                 }
-                int[] iArr2 = iArr[i3];
-                if (iArr2[0] == i2) {
-                    i = iArr2[1];
-                    break;
-                }
-                i3++;
             }
-            int identifier = SMLApplication.skyRes.getIdentifier(String.format("%s%02d", new Object[]{str, Integer.valueOf(i)}), "drawable", SMLApplication.skyPName);
-            if (identifier == 0) {
-                break;
-            }
-            drawable = SMLApplication.skyRes.getDrawable(identifier, null);
-            hashMap.put(String.valueOf(i2), drawable);
-            i2++;
+            Drawable drawable = loadDrawable(String.format(Locale.ROOT, "%s%02d", prefix, number));
+            if (drawable == null) break;
+            attachments.put(String.valueOf(season), drawable);
+            attachments.put("default", drawable);
         }
-        if (drawable != null) {
-            hashMap.put("default", drawable);
-        }
-        return hashMap;
+        return attachments;
     }
 
     public void SetGamepadButtonMap(String[] strArr, String[] strArr2) {
-        this.m_buttonMap.clear();
-        for (int i = 0; i < strArr.length; i++) {
-            this.m_buttonMap.put(strArr[i], strArr2[i]);
+        Map<String, String> buttons = new HashMap<>();
+        if (strArr != null && strArr2 != null) {
+            for (int i = 0; i < Math.min(strArr.length, strArr2.length); i++) {
+                if (strArr[i] != null && strArr2[i] != null) {
+                    buttons.put(strArr[i], strArr2[i]);
+                }
+            }
         }
+        // UI markup can be rendered while the game thread updates the controls.
+        this.m_buttonMap = buttons;
     }
 
     public Typeface DefaultFont() {
@@ -1254,7 +1254,7 @@ public class Markup {
                         arrayList7.add(ntRange);
                     }
                 } catch (Exception e) {
-                    Log.e("SystemUI", e.getMessage());
+                    Log.e("SystemUI", "Cannot render markup tag", e);
                 }
             } else if (arrayList.size() > 0) {
                 String str6 = arrayList5.get(arrayList.size() - 1);
@@ -1335,7 +1335,7 @@ public class Markup {
         } else if (str.equalsIgnoreCase("next")) {
             str = this.m_activity.ResolveTemplateArgs("{{Seasons::next}}");
         }
-        if (str.isEmpty() || !map.containsKey(str)) {
+        if (str == null || str.isEmpty() || !map.containsKey(str)) {
             return map.get("default");
         }
         return map.get(str);
@@ -1349,7 +1349,7 @@ public class Markup {
         } else if (str.equalsIgnoreCase("next")) {
             str = this.m_activity.ResolveTemplateArgs("{{Events::next}}");
         }
-        if (str.isEmpty() || !map.containsKey(str)) {
+        if (str == null || str.isEmpty() || !map.containsKey(str)) {
             return map.get("default");
         }
         return map.get(str);

@@ -1,4 +1,5 @@
 #include "CipherUtils.h"
+#include "../OptionalJni.h"
 
 #include "../../include/misc/Logger.h"
 #include "../../include/misc/visibility.h"
@@ -283,23 +284,6 @@ DeviceInfo CipherUtils::get_DeviceInfo() {
 
 void CipherUtils::performHapticFeedback(HapticFeedbackType _type) {
     if (!Canvas::systemUI) return;
-
-    JNIEnv* env = nullptr;
-    bool needDetach = false;
-
-    // Get the JNI environment for the current thread
-    int getEnvResult = Canvas::javaVM->GetEnv((void**)&env, JNI_VERSION_1_6);
-    if (getEnvResult == JNI_EDETACHED) {
-        // Thread is not attached, attach it
-        if (Canvas::javaVM->AttachCurrentThread(&env, nullptr) == JNI_OK) {
-            needDetach = true;
-        } else {
-            return; // Failed to attach
-        }
-    } else if (getEnvResult != JNI_OK) {
-        return; // Failed to get env
-    }
-
     const char* methodName;
     switch (_type) {
         case HapticFeedbackType::TYPE_SUCCESS:
@@ -330,64 +314,30 @@ void CipherUtils::performHapticFeedback(HapticFeedbackType _type) {
             return;
     }
 
-    if (env) {
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-        }
-
-        jclass clazz = env->GetObjectClass(Canvas::systemUI);
-        if (clazz) {
-            jmethodID methodID = env->GetMethodID(clazz, methodName, "()Z");
-            if (methodID) {
-                env->CallBooleanMethod(Canvas::systemUI, methodID);
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                }
-            }
-            env->DeleteLocalRef(clazz);
-        }
-    }
-
-    // Detach the thread if we attached it
-    if (needDetach) {
-        Canvas::javaVM->DetachCurrentThread();
-    }
+    OptionalJni::Session session(Canvas::javaVM);
+    JNIEnv* env = session.get();
+    if (!env) return;
+    jclass clazz = env->GetObjectClass(Canvas::systemUI);
+    if (OptionalJni::failed(env, "GetObjectClass") || !clazz) return;
+    jmethodID method = env->GetMethodID(clazz, methodName, "()Z");
+    if (OptionalJni::failed(env, methodName) || !method) return;
+    env->CallBooleanMethod(Canvas::systemUI, method);
+    OptionalJni::failed(env, methodName);
 }
 
 void CipherUtils::shareFile(const char *_path, const char *_mimeType) {
     if (!Canvas::systemUI || !_path) return;
-
-    JNIEnv *env = nullptr;
-    bool needDetach = false;
-
-    int getEnvResult = Canvas::javaVM->GetEnv((void **)&env, JNI_VERSION_1_6);
-    if (getEnvResult == JNI_EDETACHED) {
-        if (Canvas::javaVM->AttachCurrentThread(&env, nullptr) == JNI_OK) {
-            needDetach = true;
-        } else {
-            return;
-        }
-    } else if (getEnvResult != JNI_OK) {
-        return;
-    }
-
-    if (env) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        jclass clazz = env->GetObjectClass(Canvas::systemUI);
-        if (clazz) {
-            jmethodID methodID = env->GetMethodID(
-                clazz, "shareFile", "(Ljava/lang/String;Ljava/lang/String;)Z");
-            if (methodID) {
-                jstring jPath = env->NewStringUTF(_path);
-                jstring jMime = env->NewStringUTF(_mimeType ? _mimeType : "");
-                env->CallBooleanMethod(Canvas::systemUI, methodID, jPath, jMime);
-                if (env->ExceptionCheck()) env->ExceptionClear();
-                if (jPath) env->DeleteLocalRef(jPath);
-                if (jMime) env->DeleteLocalRef(jMime);
-            }
-            env->DeleteLocalRef(clazz);
-        }
-    }
-
-    if (needDetach) Canvas::javaVM->DetachCurrentThread();
+    OptionalJni::Session session(Canvas::javaVM);
+    JNIEnv* env = session.get();
+    if (!env) return;
+    jclass clazz = env->GetObjectClass(Canvas::systemUI);
+    if (OptionalJni::failed(env, "GetObjectClass") || !clazz) return;
+    jmethodID method = env->GetMethodID(clazz, "shareFile", "(Ljava/lang/String;Ljava/lang/String;)Z");
+    if (OptionalJni::failed(env, "shareFile lookup") || !method) return;
+    jstring path = env->NewStringUTF(_path);
+    if (OptionalJni::failed(env, "shareFile path") || !path) return;
+    jstring mime = env->NewStringUTF(_mimeType ? _mimeType : "");
+    if (OptionalJni::failed(env, "shareFile MIME") || !mime) return;
+    env->CallBooleanMethod(Canvas::systemUI, method, path, mime);
+    OptionalJni::failed(env, "shareFile");
 }

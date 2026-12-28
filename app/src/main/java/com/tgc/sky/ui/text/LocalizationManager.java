@@ -9,6 +9,9 @@ import androidx.core.app.FrameMetricsAggregator;
 import com.tgc.sky.GameActivity;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.Locale;
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -94,13 +97,16 @@ public class LocalizationManager {
         this.m_enableHaptics = z7;
     }
 
-    public String LocalizeString(String r10) {
-        if(r10 == null) return null;
-        int id = SMLApplication.skyRes.getIdentifier(r10, "string", SMLApplication.skyPName);
-        if(id != 0) {
-            return SMLApplication.skyRes.getString(id);
+    public String LocalizeString(String key) {
+        Resources resources = SMLApplication.skyRes;
+        if (key == null || resources == null) return key;
+        int id = resources.getIdentifier(key, "string", SMLApplication.skyPName);
+        if (id == 0) return key;
+        try {
+            return resources.getString(id);
+        } catch (Resources.NotFoundException unavailable) {
+            return key;
         }
-        return r10;
     }
 
     public static String GetActiveLocalization() {
@@ -179,7 +185,8 @@ public class LocalizationManager {
     }
 
     public boolean HasLocalizedString(String str) {
-        return str != null && SMLApplication.skyRes.getIdentifier(str, "string", SMLApplication.skyPName) != 0;
+        Resources resources = SMLApplication.skyRes;
+        return str != null && resources != null && resources.getIdentifier(str, "string", SMLApplication.skyPName) != 0;
     }
 
     public LocalizedStringArgs GetLocalizedStringArgs(int i) {
@@ -188,37 +195,26 @@ public class LocalizationManager {
     }
 
     public void FreeLocalizedText(final int i) {
-        final int GetAllocatedTextIdx = GetAllocatedTextIdx(i);
-        if (GetAllocatedTextIdx < kMaxLocalizedStrings) {
-            if (this.m_localizedStrings.get(GetAllocatedTextIdx).compounded == null) {
-                this.m_activity.runOnUiThread(new Runnable() { // from class: com.tgc.sky.ui.text.LocalizationManager.1
-                    @Override // java.lang.Runnable
-                    public void run() {
-                        ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).baseText = null;
-                        ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).localizedString = null;
-                        ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).args = null;
-                        ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).lastChangeCounter = 0;
-                        ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).compounded = null;
-                        LocalizationManager.this.FreeTextId(i);
-                    }
-                });
-                return;
-            }
-            for (int i2 : this.m_localizedStrings.get(GetAllocatedTextIdx).compounded) {
-                FreeLocalizedText(i2);
-            }
-            this.m_activity.runOnUiThread(new Runnable() { // from class: com.tgc.sky.ui.text.LocalizationManager.2
-                @Override // java.lang.Runnable
-                public void run() {
-                    ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).baseText = null;
-                    ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).localizedString = null;
-                    ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).args = null;
-                    ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).lastChangeCounter = 0;
-                    ((LocalizedStringArgs) LocalizationManager.this.m_localizedStrings.get(GetAllocatedTextIdx)).compounded = null;
-                    LocalizationManager.this.FreeTextId(i);
-                }
-            });
+        if (GetAllocatedTextIdx(i) >= kMaxLocalizedStrings) return;
+        // Read the graph on the same thread that applies queued text changes.
+        m_activity.runOnUiThread(() -> freeText(i, new boolean[kMaxLocalizedStrings]));
+    }
+
+    private void freeText(int id, boolean[] freed) {
+        int index = GetAllocatedTextIdx(id);
+        if (index >= kMaxLocalizedStrings || freed[index]) return;
+        freed[index] = true;
+        LocalizedStringArgs text = m_localizedStrings.get(index);
+        if (text.compounded != null) {
+            for (int child : text.compounded) freeText(child, freed);
         }
+        text.baseText = null;
+        text.localizedString = null;
+        text.args = null;
+        text.lastChangeCounter = 0;
+        text.compounded = null;
+        text.refresh = null;
+        FreeTextId(id);
     }
 
     public void SetLocalizedText(int i, final String str) {
@@ -480,49 +476,68 @@ public class LocalizationManager {
     }
 
     public static SpannableStringBuilder ApplyTextArgs(SpannableStringBuilder sb, ArrayList<Object> args) {
-    if (args == null || args.size() == 0) return sb;
-    String[] placeholders = {"{{1}}", "{{2}}", "{{3}}"};
-    for (int i = 0; i < args.size() && i < placeholders.length; i++) {
-        String replacement = args.get(i) != null ? args.get(i).toString() : "";
-        int pos = 0;
-        while (true) {
-            String s = sb.toString();
-            int idx = s.indexOf(placeholders[i], pos);
-            if (idx == -1) break;
-            sb.replace(idx, idx + 5, replacement);
-            pos = idx + replacement.length();
+        if (args == null || args.isEmpty()) return sb;
+        // Only scan the template. An argument may itself contain "{{1}}".
+        String template = sb.toString();
+        int shift = 0;
+        for (int pos = template.indexOf("{{"); pos >= 0 && pos + 5 <= template.length();
+             pos = template.indexOf("{{", pos + 1)) {
+            int index = template.charAt(pos + 2) - '1';
+            if (index < 0 || index >= 3 || index >= args.size() || !template.startsWith("}}", pos + 3)) {
+                continue;
+            }
+            Object value = args.get(index);
+            String replacement = value == null ? "" : value.toString();
+            sb.replace(pos + shift, pos + shift + 5, replacement);
+            shift += replacement.length() - 5;
         }
-    }
-    return sb;
-}
-
-private SpannableStringBuilder GetLocalizedTextFromTextIdRecursive(int i) {
-    int idx = GetAllocatedTextIdx(i);
-    if (idx >= kMaxLocalizedStrings) return null;
-
-    LocalizedStringArgs args = m_localizedStrings.get(idx);
-
-    if (args.localizedString != null) {
-        SpannableStringBuilder sb = new SpannableStringBuilder(args.localizedString);
-        return ApplyTextArgs(sb, args.args);
+        return sb;
     }
 
-    if (args.compounded != null) {
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        for (int id : args.compounded) {
-            SpannableStringBuilder part = GetLocalizedTextFromTextIdRecursive(id);
-            if (part != null) sb.append(part);
+    // Both JNI string queries and styled labels traverse the same graph.
+    // Repeated siblings are valid. Limit expansion even for acyclic graphs.
+    private static final class Traversal {
+        final Set<LocalizedStringArgs> path = new HashSet<>();
+        int remaining = 4096;
+    }
+
+    SpannableStringBuilder renderText(LocalizedStringArgs text,
+                                      Function<LocalizedStringArgs, SpannableStringBuilder> renderLeaf) {
+        if (text.compounded == null) return renderLeaf.apply(text);
+        return renderText(text, renderLeaf, new Traversal());
+    }
+
+    private SpannableStringBuilder renderText(LocalizedStringArgs text,
+                                              Function<LocalizedStringArgs, SpannableStringBuilder> renderLeaf,
+                                              Traversal traversal) {
+        int[] children = text.compounded;
+        if (children == null) return renderLeaf.apply(text);
+        SpannableStringBuilder result = new SpannableStringBuilder();
+        if (traversal.path.size() >= 64 || !traversal.path.add(text)) return result;
+        for (int id : children) {
+            if (--traversal.remaining < 0) break;
+            int index = GetAllocatedTextIdx(id);
+            if (index >= kMaxLocalizedStrings) continue;
+            LocalizedStringArgs child = m_localizedStrings.get(index);
+            result.append(renderText(child, renderLeaf, traversal));
+            if (child.refresh != null && (text.refresh == null || child.refresh.before(text.refresh))) {
+                text.refresh = child.refresh;
+            }
         }
-        return sb.length() > 0 ? sb : null;
+        traversal.path.remove(text);
+        return result;
     }
-
-    return null;
-	}
 
     public String GetLocalizedTextFromTextId(int textId) {
-        SpannableStringBuilder result = GetLocalizedTextFromTextIdRecursive(textId);
-        if (result == null) return null;
-        return result.toString();
+        int index = GetAllocatedTextIdx(textId);
+        if (index >= kMaxLocalizedStrings) return null;
+        LocalizedStringArgs root = m_localizedStrings.get(index);
+        if (root.compounded == null && root.localizedString == null) return null;
+        SpannableStringBuilder result = renderText(root, leaf -> {
+            String value = leaf.localizedString;
+            return ApplyTextArgs(new SpannableStringBuilder(value == null ? "" : value), leaf.args);
+        });
+        return root.compounded != null && result.length() == 0 ? null : result.toString();
     }
 
     private int GetAllocatedTextIdx(int i) {

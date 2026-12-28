@@ -726,24 +726,27 @@ public class SystemUI_android {
     }
 
     public int ShowCodeScanner(final int i) {
+        CodeScanner.Mode[] modes = CodeScanner.Mode.values();
+        if (i < 0 || i >= modes.length) return -1;
+        CodeScanner.Mode mode = modes[i];
         int TryActivate;
         if (GetMainWindowAttachedSheet() || (TryActivate = TryActivate()) == -1) {
             return -1;
         }
         if(m_activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            GameActivity.PermissionCallback callback = (p, r)-> __ShowCodeScanner(i);
+            GameActivity.PermissionCallback callback = (p, r)-> __ShowCodeScanner(mode);
             m_activity.requestPermissions(new String[] {Manifest.permission.CAMERA}, callback);
         }else {
-            m_activity.runOnUiThread(()->__ShowCodeScanner(i));
+            m_activity.runOnUiThread(()->__ShowCodeScanner(mode));
         }
         return TryActivate;
     }
 
-    private void __ShowCodeScanner(int i) {
+    private void __ShowCodeScanner(CodeScanner.Mode mode) {
         SystemUI_android systemUI_android = SystemUI_android.this;
         GameActivity gameActivity = SystemUI_android.this.m_activity;
         SystemUI_android systemUI_android2 = SystemUI_android.this;
-        systemUI_android.m_codeScanner = new CodeScanner(gameActivity, systemUI_android2, systemUI_android2.m_markup, CodeScanner.Mode.values()[i], (str, i2, z) -> {
+        systemUI_android.m_codeScanner = new CodeScanner(gameActivity, systemUI_android2, systemUI_android2.m_markup, mode, (str, i2, z) -> {
             SystemUI_android.this.SetResult(str, i2, z);
             if (z) {
                 SystemUI_android.this.m_codeScanner = null;
@@ -1251,6 +1254,21 @@ public class SystemUI_android {
         this.m_enableHaptics = z7;
     }
 
+    private static final SystemHAlignment[] HORIZONTAL = SystemHAlignment.values();
+    private static final SystemVAlignment[] VERTICAL = SystemVAlignment.values();
+
+    private static <T> T alignment(T[] values, int index, T fallback) {
+        return index >= 0 && index < values.length ? values[index] : fallback;
+    }
+
+    private static float[] rgba(float[] color, boolean foreground) {
+        if (color != null && color.length >= 4) return color;
+        if (color != null && color.length == 3) {
+            return new float[]{color[0], color[1], color[2], 1f};
+        }
+        return foreground ? new float[]{1f, 1f, 1f, 1f} : new float[4];
+    }
+
     public void AddTextLabel(int i, boolean z, boolean z2, boolean z3, boolean z4, boolean z5, float f, float f2, boolean z6, int i2, boolean z7, int i3, float[] fArr, float[] fArr2, float f3, float[] fArr3, float[] fArr4, float f4, float f5, float f6, int i4, int i5, boolean z8, float f7, float f8, float f9, float f10, float f11, float f12, float f13, float f14, boolean z9, boolean z10, int i6, boolean z11) {
         TextLabel textLabelGetTextLabel = this.m_textLabelManager.GetTextLabel(i);
         if (textLabelGetTextLabel == null) {
@@ -1267,17 +1285,17 @@ public class SystemUI_android {
         textLabelGetTextLabel.attrs.trilinearMinification = z6;
         textLabelGetTextLabel.attrs.maxNumberOfLines = i2;
         textLabelGetTextLabel.attrs.truncateWithEllipses = z7;
-        textLabelGetTextLabel.attrs.textAlignment = SystemHAlignment.values()[i3];
-        textLabelGetTextLabel.attrs.textColor = fArr;
-        textLabelGetTextLabel.attrs.bgColor = fArr2;
+        textLabelGetTextLabel.attrs.textAlignment = alignment(HORIZONTAL, i3, SystemHAlignment.ALIGN_H_CENTER);
+        textLabelGetTextLabel.attrs.textColor = rgba(fArr, true);
+        textLabelGetTextLabel.attrs.bgColor = rgba(fArr2, false);
         textLabelGetTextLabel.attrs.bgCornerRadius = f3;
-        textLabelGetTextLabel.attrs.shadowColor = fArr3;
-        textLabelGetTextLabel.attrs.shadowOffset = fArr4;
+        textLabelGetTextLabel.attrs.shadowColor = rgba(fArr3, false);
+        textLabelGetTextLabel.attrs.shadowOffset = fArr4 != null && fArr4.length >= 2 ? fArr4 : new float[2];
         textLabelGetTextLabel.pos.x = f4;
         textLabelGetTextLabel.pos.y = f5;
         textLabelGetTextLabel.pos.z = f6;
-        textLabelGetTextLabel.pos.h = SystemHAlignment.values()[i4];
-        textLabelGetTextLabel.pos.v = SystemVAlignment.values()[i5];
+        textLabelGetTextLabel.pos.h = alignment(HORIZONTAL, i4, SystemHAlignment.ALIGN_H_LEFT);
+        textLabelGetTextLabel.pos.v = alignment(VERTICAL, i5, SystemVAlignment.ALIGN_V_BOTTOM);
         textLabelGetTextLabel.pos.shrinkBoxToText = z8;
         textLabelGetTextLabel.pos.maxWidth = f7;
         textLabelGetTextLabel.pos.maxHeight = f8;
@@ -1319,17 +1337,17 @@ public class SystemUI_android {
         textLabelArgsGetTextLabelArgs.attrs.trilinearMinification = z6;
         textLabelArgsGetTextLabelArgs.attrs.maxNumberOfLines = i2;
         textLabelArgsGetTextLabelArgs.attrs.truncateWithEllipses = z7;
-        textLabelArgsGetTextLabelArgs.attrs.textAlignment = SystemHAlignment.values()[i3];
-        textLabelArgsGetTextLabelArgs.attrs.textColor = fArr;
-        textLabelArgsGetTextLabelArgs.attrs.bgColor = fArr2;
+        textLabelArgsGetTextLabelArgs.attrs.textAlignment = alignment(HORIZONTAL, i3, SystemHAlignment.ALIGN_H_CENTER);
+        textLabelArgsGetTextLabelArgs.attrs.textColor = rgba(fArr, true);
+        textLabelArgsGetTextLabelArgs.attrs.bgColor = rgba(fArr2, false);
         textLabelArgsGetTextLabelArgs.attrs.bgCornerRadius = f3;
-        textLabelArgsGetTextLabelArgs.attrs.shadowColor = fArr3;
-        textLabelArgsGetTextLabelArgs.attrs.shadowOffset = fArr4;
+        textLabelArgsGetTextLabelArgs.attrs.shadowColor = rgba(fArr3, false);
+        textLabelArgsGetTextLabelArgs.attrs.shadowOffset = fArr4 != null && fArr4.length >= 2 ? fArr4 : new float[2];
         textLabelArgsGetTextLabelArgs.pos.x = f4;
         textLabelArgsGetTextLabelArgs.pos.y = f5;
         textLabelArgsGetTextLabelArgs.pos.z = f6;
-        textLabelArgsGetTextLabelArgs.pos.h = SystemHAlignment.values()[i4];
-        textLabelArgsGetTextLabelArgs.pos.v = SystemVAlignment.values()[i5];
+        textLabelArgsGetTextLabelArgs.pos.h = alignment(HORIZONTAL, i4, SystemHAlignment.ALIGN_H_LEFT);
+        textLabelArgsGetTextLabelArgs.pos.v = alignment(VERTICAL, i5, SystemVAlignment.ALIGN_V_BOTTOM);
         textLabelArgsGetTextLabelArgs.pos.shrinkBoxToText = z8;
         textLabelArgsGetTextLabelArgs.pos.maxWidth = f7;
         textLabelArgsGetTextLabelArgs.pos.maxHeight = f8;

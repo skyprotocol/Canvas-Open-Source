@@ -70,7 +70,8 @@ public class TextLabelManager {
 
     public void AddTextLabel(final int i) {
         this.m_activity.runOnUiThread(() -> {
-            TextLabel textLabel = TextLabelManager.this.m_labels.get(TextLabelManager.this.GetAllocatedLabelIdx(i));
+            TextLabel textLabel = GetTextLabel(i);
+            if (textLabel == null) return;
             TextAttributes textAttributes = textLabel.attrs;
             TextPositioning textPositioning = textLabel.pos;
             LocalizedStringArgs GetLocalizedStringArgs = TextLabelManager.this.m_localizationManager.GetLocalizedStringArgs(textLabel.textId);
@@ -138,10 +139,10 @@ public class TextLabelManager {
 
     /* access modifiers changed from: private */
     public void UpdateCachedSize(TextLabel textLabel, RectF rectF) {
+        int makeMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        textLabel.view.measure(makeMeasureSpec, makeMeasureSpec);
+        this.m_lock.lock();
         try {
-            int makeMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-            textLabel.view.measure(makeMeasureSpec, makeMeasureSpec);
-            this.m_lock.lock();
             textLabel.actualWidth = rectF.width();
             textLabel.actualHeight = rectF.height();
             textLabel.unconstrainedWidth = this.m_activity.transformWidthToProgram((float) textLabel.view.getMeasuredWidth());
@@ -155,8 +156,8 @@ public class TextLabelManager {
         this.m_activity.runOnUiThread((Runnable)new Runnable() {
             @Override
             public void run() {
-                final TextLabel textLabel = TextLabelManager.this.m_labels.get(TextLabelManager.this.GetAllocatedLabelIdx(textLabelArgs.labelId));
-                final TextView view = textLabel.view;
+                final TextLabel textLabel = GetTextLabel(textLabelArgs.labelId);
+                final TextView view = textLabel == null ? null : textLabel.view;
                 if (view == null) {
                     TextLabelManager.this.m_argsPool.add(textLabelArgs);
                     return;
@@ -259,8 +260,8 @@ public class TextLabelManager {
                 this.m_activity.runOnUiThread(new Runnable() {
                     public void run() {
                         TextView textView = ((TextLabel) TextLabelManager.this.m_labels.get(GetAllocatedLabelIdx)).view;
-                        if (textView != null) {
-                            ((RelativeLayout) textView.getParent()).removeView(textView);
+                        if (textView != null && textView.getParent() instanceof ViewGroup parent) {
+                            parent.removeView(textView);
                         }
                         if (((TextLabel) TextLabelManager.this.m_labels.get(GetAllocatedLabelIdx)).autoFreeTextId) {
                             TextLabelManager.this.m_localizationManager.FreeLocalizedText(((TextLabel) TextLabelManager.this.m_labels.get(GetAllocatedLabelIdx)).textId);
@@ -285,58 +286,16 @@ public class TextLabelManager {
     }
 
     public SpannableStringBuilder ApplyTextArgs(SpannableStringBuilder spannableStringBuilder, ArrayList<Object> arrayList) {
-        if (arrayList != null && arrayList.size() > 0) {
-            String str = (String) arrayList.get(0);
-            while (true) {
-                int indexOf = spannableStringBuilder.toString().indexOf("{{1}}");
-                if (indexOf == -1) {
-                    break;
-                }
-                spannableStringBuilder.replace(indexOf, indexOf + 5, str);
-            }
-            if (arrayList.size() > 1) {
-                String str2 = (String) arrayList.get(1);
-                while (true) {
-                    int indexOf2 = spannableStringBuilder.toString().indexOf("{{2}}");
-                    if (indexOf2 == -1) {
-                        break;
-                    }
-                    spannableStringBuilder.replace(indexOf2, indexOf2 + 5, str2);
-                }
-                if (arrayList.size() > 2) {
-                    String str3 = (String) arrayList.get(2);
-                    while (true) {
-                        int indexOf3 = spannableStringBuilder.toString().indexOf("{{3}}");
-                        if (indexOf3 == -1) {
-                            break;
-                        }
-                        spannableStringBuilder.replace(indexOf3, indexOf3 + 5, str3);
-                    }
-                }
-            }
-        }
-        return spannableStringBuilder;
+        return LocalizationManager.ApplyTextArgs(spannableStringBuilder, arrayList);
     }
 
-    /* access modifiers changed from: private */
-    public SpannableStringBuilder ProcessLabelText(LocalizedStringArgs localizedStringArgs, TextAttributes textAttributes) {
-        if (localizedStringArgs.compounded == null) {
-            SpannableStringBuilder ProcessLabelText = ProcessLabelText(localizedStringArgs.localizedString, textAttributes);
-            if (localizedStringArgs.localizedString != null && localizedStringArgs.localizedString.contains("<time/>")) {
-                localizedStringArgs.refresh = new Date(System.currentTimeMillis() + 1000);
+    public SpannableStringBuilder ProcessLabelText(LocalizedStringArgs args, TextAttributes attributes) {
+        return m_localizationManager.renderText(args, leaf -> {
+            if (leaf.localizedString != null && leaf.localizedString.contains("<time/>")) {
+                leaf.refresh = new Date(System.currentTimeMillis() + 1000);
             }
-            return ApplyTextArgs(ProcessLabelText, localizedStringArgs.args);
-        }
-        SpannableStringBuilder spannableStringBuilder = new SpannableStringBuilder();
-        for (int valueOf : localizedStringArgs.compounded) {
-            LocalizedStringArgs GetLocalizedStringArgs = this.m_localizationManager.GetLocalizedStringArgs(Integer.valueOf(valueOf).intValue());
-            SpannableStringBuilder ProcessLabelText2 = ProcessLabelText(GetLocalizedStringArgs, textAttributes);
-            if (GetLocalizedStringArgs.refresh != null) {
-                localizedStringArgs.refresh = (localizedStringArgs.refresh == null || !localizedStringArgs.refresh.before(GetLocalizedStringArgs.refresh)) ? GetLocalizedStringArgs.refresh : localizedStringArgs.refresh;
-            }
-            spannableStringBuilder.append(ProcessLabelText2);
-        }
-        return spannableStringBuilder;
+            return ApplyTextArgs(ProcessLabelText(leaf.localizedString, attributes), leaf.args);
+        });
     }
 
     private SpannableStringBuilder ProcessLabelText(String str, TextAttributes textAttributes) {
